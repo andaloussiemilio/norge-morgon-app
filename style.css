@@ -247,7 +247,7 @@ td em { font-style: normal; color: var(--accent); font-weight: 650; font-size: .
 .mapcard .mini.home { padding: 12px; }
 .leaflet-container { background: var(--soft); font: inherit; }
 .pin { background: #fff; color: #1c1c1a; font-weight: 700; font-size: .78rem; padding: 5px 9px; border-radius: 14px; box-shadow: 0 2px 6px rgba(0, 0, 0, .3); white-space: nowrap; display: inline-block; transform: translate(-50%, -50%); }
-.pin.job { background: #1c1c1a; color: #fff; border-radius: 50%; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; }
+.pin.job { background: #1c1c1a; color: #fff; border-radius: 50%; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
 .pin.view { background: var(--accent); color: #fff; }
 .pin.cluster { background: #1c1c1a; color: #fff; padding: 8px 13px; border-radius: 20px; font-size: .8rem; border: 2px solid #fff; }
 .pin.cluster.jobs { background: #55554f; }
@@ -293,3 +293,33 @@ td em { font-style: normal; color: var(--accent); font-weight: 650; font-size: .
   .actionbar { left: 50%; right: auto; width: 640px; transform: translateX(-50%); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ---------- jobb: bekräftat, uppskattat, delbetyg ---------- */
+.sbadge { width: 33px; height: 33px; font-size: .8rem; }
+.ring { font-size: .95rem; } .ring.big { font-size: 1.3rem; }
+.check { display: flex; gap: 8px; align-items: center; margin-top: 14px; color: var(--good); font-size: .88rem; font-weight: 600; }
+.check.old { color: var(--warn); }
+.check svg.i { width: 18px; height: 18px; flex: none; }
+.dl.wide { grid-template-columns: 1fr; margin-top: 0; }
+.dl.wide div { display: grid; grid-template-columns: 38% 1fr; gap: 14px; align-items: baseline; padding: 11px 0; }
+.dl.wide dd { margin: 0; overflow-wrap: anywhere; }
+.dl dd.none { color: var(--muted); font-weight: 400; }
+.tag.wrap { white-space: normal; line-height: 1.25; }
+.est { background: var(--warn-bg); border-radius: var(--r); padding: 16px; }
+.est h2 { color: var(--warn); margin-bottom: 8px; }
+.est a { color: inherit; text-decoration: underline; }
+.sheet .block ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; line-height: 1.45; }
+.bars { display: grid; gap: 10px; }
+.bars > div { display: grid; grid-template-columns: 9.5rem 1fr 2rem; gap: 12px; align-items: center; font-size: .92rem; }
+.bars i { display: block; height: 8px; border-radius: 4px; background: var(--soft-2); overflow: hidden; }
+.bars i b { display: block; height: 100%; background: var(--good); border-radius: 4px; }
+.bars em { font-style: normal; font-weight: 650; text-align: right; }
+.emp { padding: 16px; cursor: pointer; }
+.emp .reason { margin-top: 8px; font-size: .92rem; color: var(--body); }
+.job { grid-template-columns: 60px minmax(0, 1fr); }
+.list { grid-template-columns: minmax(0, 1fr); }
+.job h3, .emp h3, .mini h3, .sheet h1 { overflow-wrap: anywhere; hyphens: auto; }
+.chip.summer { display: inline-flex; gap: 7px; align-items: center; font-weight: 650; }
+.chip.summer svg.i { width: 17px; height: 17px; }
+.chip.summer.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.summerbtn { margin-top: 14px; }

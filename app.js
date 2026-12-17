@@ -39,7 +39,7 @@ const icon = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${
 
 // ---------- tillstånd ----------
 let DATA = null;
-let J = {}, H = {}, nearJob = {}, nearHome = {};
+let J = {}, H = {}, E = {}, nearJob = {}, nearHome = {};
 let newCut = null;
 let limit = 24;
 let dirty = false;        // något har sparats eller dolts sedan listan ritades
@@ -52,12 +52,13 @@ const sheets = []; // öppna ark, överst sist
 
 const DEF = {
   tab: 'idag', saved: 'ansokningar',
-  jobs: { q: '', area: 'alla', cats: [], onlyNew: false, housing: false, start: false, noLacks: false, english: false, hideApplied: true, min: 0, sort: 'match' },
+  jobs: { q: '', area: 'alla', seg: 'annonser', cats: [], onlyNew: false, summer: false, period: true, housing: false, noLacks: false, english: false, hideApplied: true, min: 0, sort: 'match' },
   homes: { q: '', area: 'alla', seg: 'alla', onlyNew: false, view: false, moveIn: false, noShared: false, maxRent: 16000, sort: 'best' },
   map: { homes: true, jobs: true, top: true },
 };
 const saved = store.get('ui2', {});
-const ui = { ...DEF, ...saved, jobs: { ...DEF.jobs, ...(saved.jobs || {}), q: '' }, homes: { ...DEF.homes, ...(saved.homes || {}), q: '' }, map: { ...DEF.map, ...(saved.map || {}) } };
+if (saved.v !== 3 && saved.jobs) saved.jobs = {}; // ny rangordning och nya områden: gamla filter gäller inte längre
+const ui = { v: 3, ...DEF, ...saved, jobs: { ...DEF.jobs, ...(saved.jobs || {}), q: '' }, homes: { ...DEF.homes, ...(saved.homes || {}), q: '' }, map: { ...DEF.map, ...(saved.map || {}) } };
 ui.tab = 'idag';
 
 // Markeringar: id -> { s: 'saved'|'hidden', st: ansökningsstatus, note, t }
@@ -110,6 +111,8 @@ function askForKey(wrong) {
 
 // ---------- hjälpare ----------
 const isNew = (x) => (newCut ? x.first_seen > newCut : x.first_seen >= DATA.latest_batch);
+const quietAreas = () => new Set(DATA.areas.filter((a) => a.quiet).map((a) => a.id)); // visas bara när man väljer dem
+const inArea = (x, area) => (area === 'alla' ? !quietAreas().has(x.area) : x.area === area);
 const areaName = (id) => (DATA.areas.find((a) => a.id === id) || {}).name || id;
 const mapsUrl = (x) => `https://www.google.com/maps/search/?api=1&query=${x.lat},${x.lon}`;
 const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
@@ -118,12 +121,12 @@ const shortDate = (d) => d.toLocaleDateString('sv-SE', { day: 'numeric', month: 
 function dueInfo(j) {
   const s = (j.due || '').trim();
   let d = null, m;
-  if ((m = s.match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})/))) d = new Date(+(m[3].length === 2 ? '20' + m[3] : m[3]), m[2] - 1, +m[1]);
-  else if ((m = s.match(/(\d{4})-(\d{2})-(\d{2})/))) d = new Date(+m[1], m[2] - 1, +m[3]);
+  if ((m = s.match(/(\d{4})-(\d{2})-(\d{2})/))) d = new Date(+m[1], m[2] - 1, +m[3]);
+  else if ((m = s.match(/(\d{1,2})[.-](\d{1,2})[.-](\d{2,4})/))) d = new Date(+(m[3].length === 2 ? '20' + m[3] : m[3]), m[2] - 1, +m[1]);
   if (!d || isNaN(d)) return { days: null, label: s ? `Frist: ${s}` : '', soon: false };
   const days = Math.round((d - today0()) / 864e5);
   const label = days < 0 ? 'Fristen har gått ut' : days === 0 ? 'Frist i dag' : days === 1 ? 'Frist i morgon' : days <= 14 ? `Frist om ${days} dagar` : `Frist ${shortDate(d)}`;
-  return { days, label, soon: days >= 0 && days <= 7 };
+  return { days, label, date: d, soon: days >= 0 && days <= 7 };
 }
 function availInfo(h) {
   const m = (h.available || '').match(/(\d{4})-(\d{2})-(\d{2})/);
@@ -131,8 +134,23 @@ function availInfo(h) {
   const d = new Date(+m[1], m[2] - 1, +m[3]);
   return d <= today0() ? 'Ledig nu' : `Ledig ${shortDate(d)}${d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''}`;
 }
-const ring = (score, cls = '') => `<div class="ring s${score} ${cls}" aria-label="Betyg ${score} av 5">
-  <svg viewBox="0 0 48 48"><circle class="t" cx="24" cy="24" r="20"/><circle class="v" cx="24" cy="24" r="20" stroke-dasharray="${(score / 5) * 125.7} 125.7"/></svg>${score}</div>`;
+const ring = (j, cls = '') => `<div class="ring s${j.level} ${cls}" aria-label="${j.total} av 100 poäng">
+  <svg viewBox="0 0 48 48"><circle class="t" cx="24" cy="24" r="20"/><circle class="v" cx="24" cy="24" r="20" stroke-dasharray="${(j.total / 100) * 125.7} 125.7"/></svg>${j.total}</div>`;
+const fits = (j) => j.period_fits !== 'nej';
+const isSummer = (j) => j.period_fits === 'ja'; // ligger helt eller till största delen inom min period
+const shortPeriod = () => [DATA.period.from, DATA.period.to].map((iso) => { const [, m, d] = iso.split('-').map(Number); return `${d} ${['jan', 'feb', 'mars', 'apr', 'maj', 'juni', 'juli', 'aug', 'sept', 'okt', 'nov', 'dec'][m - 1]}`; }).join('–');
+const dayMonth = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('sv-SE', { day: 'numeric', month: 'long' }); };
+const periodText = () => `${dayMonth(DATA.period.from)}–${dayMonth(DATA.period.to)}`;
+const perHour = (n) => `${Number(n).toLocaleString('sv-SE', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })} kr/tim`;
+const sourceName = (j) => (j.source === 'nav' ? 'NAV / arbeidsplassen.no' : j.source === 'webb' ? (j.origin || 'arbetsgivarens sida') : 'FINN');
+// När annonsen senast sågs aktiv, och hur.
+function checkedInfo(j) {
+  if (!j.checked) return { text: 'Inte kontrollerad än', ok: false };
+  const days = Math.round((today0() - new Date(`${j.checked}T00:00:00`)) / 864e5);
+  const when = days <= 0 ? 'i dag' : days === 1 ? 'i går' : `${shortDate(new Date(`${j.checked}T00:00:00`))}`;
+  const how = { nav: 'Aktiv hos NAV', webb: 'Annonssidan öppnad och aktiv', finn_jobs: 'Synlig på FINN' }[j.source] || 'Aktiv';
+  return { text: `${how} ${when}`, ok: days <= 8 };
+}
 const hay = (...parts) => parts.join(' ').toLowerCase();
 
 let toastTimer = null;
@@ -149,18 +167,25 @@ function toast(text, action, fn) {
 function jobList() {
   const f = ui.jobs, q = f.q.trim().toLowerCase();
   const out = DATA.jobs.filter((j) => !isHidden(j.id) &&
-    (f.area === 'alla' || j.area === f.area) && (!f.cats.length || (j.cats || []).some((c) => f.cats.includes(c))) &&
-    (!f.onlyNew || isNew(j)) && (!f.housing || j.housing === 'ja') && (!f.start || j.start_fits) &&
+    inArea(j, f.area) && (!f.cats.length || (j.cats || []).some((c) => f.cats.includes(c))) &&
+    (!f.onlyNew || isNew(j)) && (!f.summer || isSummer(j)) && (!f.period || fits(j)) && (!f.housing || j.housing === 'ja') &&
     (!f.noLacks || !(j.lacks || []).length) && (!f.english || j.english_ok === 'ja') && (!f.hideApplied || !mk(j.id).st) &&
-    j.score >= f.min && (!q || hay(j.title, j.employer, j.kommune, j.reason).includes(q)));
-  if (f.sort === 'new') out.sort((a, b) => (b.first_seen > a.first_seen ? 1 : b.first_seen < a.first_seen ? -1 : b.rank - a.rank));
+    j.level >= f.min && (!q || hay(j.title, j.employer, j.kommune, j.city, j.reason).includes(q)));
+  const part = { pay: 'ekonomi', chance: 'chans', exp: 'upplevelse' }[f.sort];
+  if (part) out.sort((a, b) => (b.parts || {})[part] - (a.parts || {})[part] || b.rank - a.rank);
+  else if (f.sort === 'new') out.sort((a, b) => (b.first_seen > a.first_seen ? 1 : b.first_seen < a.first_seen ? -1 : b.rank - a.rank));
   else if (f.sort === 'due') out.sort((a, b) => (dueInfo(a).days ?? 9999) - (dueInfo(b).days ?? 9999) || b.rank - a.rank);
   return out;
+}
+function employerList() {
+  const f = ui.jobs, q = f.q.trim().toLowerCase();
+  return (DATA.employers || []).filter((e) => !isHidden(`emp:${e.id}`) && (f.area === 'alla' || e.area === f.area) &&
+    (!f.cats.length || e.cats.some((c) => f.cats.includes(c))) && (!q || hay(e.name, e.place, e.what).includes(q)));
 }
 function homeList() {
   const f = ui.homes, q = f.q.trim().toLowerCase();
   const out = DATA.homes.filter((h) => !isHidden(h.id) &&
-    (f.area === 'alla' || h.area === f.area) && (f.seg === 'alla' || (f.seg === 'big' ? h.big_house : h.house)) &&
+    inArea(h, f.area) && (f.seg === 'alla' || (f.seg === 'big' ? h.big_house : h.house)) &&
     (!f.onlyNew || isNew(h)) && (!f.view || h.view) && (!f.moveIn || h.move_in_fits) && (!f.noShared || !h.shared) &&
     (!h.rent || h.rent <= f.maxRent) && (!q || hay(h.headline, h.title, h.address, h.place, h.kommune, h.text).includes(q)));
   if (f.sort === 'new') out.sort((a, b) => (b.first_seen > a.first_seen ? 1 : b.first_seen < a.first_seen ? -1 : b.rank - a.rank));
@@ -170,7 +195,7 @@ function homeList() {
 }
 const activeFilters = (kind) => {
   const f = ui[kind], d = DEF[kind];
-  return Object.keys(d).filter((k) => !['q', 'sort', 'area', 'hideApplied'].includes(k) && JSON.stringify(f[k]) !== JSON.stringify(d[k])).length;
+  return Object.keys(d).filter((k) => !['q', 'sort', 'area', 'seg', 'hideApplied'].includes(k) && JSON.stringify(f[k]) !== JSON.stringify(d[k])).length;
 };
 
 // ---------- kort ----------
@@ -184,10 +209,10 @@ function homeCard(h, mode = 'wide', i = 0) {
   else media = `<div class="gallery">${imgs.map((src, n) => `<img src="${esc(n === 0 && h.cover ? h.cover : src)}" data-full="${esc(src)}" loading="lazy" decoding="async" alt="" ${fallback}>`).join('')}</div>
     ${imgs.length > 1 ? `<div class="dots">${imgs.map((_, n) => `<i class="${n ? '' : 'on'}"></i>`).join('')}</div>` : ''}`;
   const near = (nearHome[h.id] || []).length;
-  const avail = h.move_in_fits ? 'ledig jan/feb' : availInfo(h).toLowerCase();
+  const avail = h.move_in_fits ? DATA.move_in_label.toLowerCase() : availInfo(h).toLowerCase();
   return `<article class="card" data-act="open" data-id="${esc(h.id)}" tabindex="0">
     <div class="media ${mode === 'tile' ? 'r' + (i % 4) : ''}">${media}
-      <div class="badges">${isNew(h) ? '<span class="badge new">Ny</span>' : ''}${h.view ? '<span class="badge">Utsikt</span>' : ''}${h.big_house ? '<span class="badge">Stort hus</span>' : ''}</div>
+      <div class="badges">${isNew(h) ? '<span class="badge new">Ny</span>' : ''}${h.view ? '<span class="badge">Utsikt</span>' : ''}${h.cheap ? '<span class="badge">Låg hyra</span>' : ''}${h.big_house ? '<span class="badge">Stort hus</span>' : ''}</div>
       <button class="fab ${isSaved(h.id) ? 'on' : ''}" data-act="save" data-id="${esc(h.id)}" aria-label="${isSaved(h.id) ? 'Ta bort från sparat' : 'Spara'}">${icon('heart')}</button>
     </div>
     <div class="body">
@@ -195,7 +220,7 @@ function homeCard(h, mode = 'wide', i = 0) {
       <p class="facts clamp1">${esc(h.headline || h.title)}</p>
       <p class="facts clamp1">${esc([h.type, h.size ? `${h.size} m²` : '', h.rooms ? `${h.rooms} rum` : ''].filter(Boolean).join(' · '))}</p>
       <p class="pricel"><b>${h.rent ? nf(h.rent) + ' kr' : 'Hyra saknas'}</b>${h.rent ? ' / mån' : ''}${avail && mode !== 'tile' ? ` · ${esc(avail)}` : ''}</p>
-      ${mode !== 'tile' && near ? `<div class="tags"><span class="tag view">${near} jobb inom ${DATA.limits.drive} min</span>${h.move_in_fits ? '<span class="tag good">Passar din start</span>' : ''}</div>` : ''}
+      ${mode !== 'tile' && near ? `<div class="tags"><span class="tag view">${near} jobb inom ${DATA.limits.drive} min</span>${h.move_in_fits ? `<span class="tag good">${esc(DATA.move_in_label)}</span>` : ''}</div>` : ''}
     </div></article>`;
 }
 
@@ -205,8 +230,9 @@ function jobTags(j, full) {
     st ? `<span class="tag status">${STATUS[st]}</span>` : '',
     !st && (DATA.letters || {})[j.id] ? '<span class="tag view">Brev klart</span>' : '',
     isNew(j) ? '<span class="tag new">Ny</span>' : '',
+    j.period_fits === 'ja' ? '<span class="tag good">Perioden passar</span>' : j.period_fits === 'kanske' ? '<span class="tag">Perioden kan passa</span>' : '<span class="tag warn">Fel period</span>',
     j.housing === 'ja' ? '<span class="tag good">Boende erbjuds</span>' : '',
-    j.start_fits ? '<span class="tag good">Start passar</span>' : '',
+    full && j.repost ? '<span class="tag">Visad tidigare</span>' : '',
     due.soon ? `<span class="tag warn">${esc(due.label)}</span>` : '',
     (j.lacks || []).length ? `<span class="tag warn">Krav du kanske saknar</span>` : '',
     full && j.english_ok === 'ja' ? '<span class="tag">Engelska räcker</span>' : '',
@@ -224,22 +250,32 @@ function tileThumb(x, size = 60) {
 }
 function jobCard(j) {
   return `<article class="card tint job" data-act="open" data-id="${esc(j.id)}" tabindex="0">
-    <div class="jthumb" ${tileThumb(j)} role="img" aria-label="Betyg ${j.score} av 5, ${esc(j.kommune)}"><span class="sbadge s${j.score}">${j.score}</span></div>
+    <div class="jthumb" ${tileThumb(j)} role="img" aria-label="${j.total} av 100 poäng, ${esc(j.kommune)}"><span class="sbadge s${j.level}">${j.total}</span></div>
     <div>
       <h3 class="clamp2">${esc(j.title)}</h3>
       <p class="facts clamp1">${esc(j.employer)} · ${esc(j.kommune)}</p>
-      <p class="facts clamp1">${esc([j.extent, j.engagement, j.start ? `start ${j.start}` : ''].filter(Boolean).join(' · '))}</p>
+      <p class="facts clamp1">${esc([j.period || (j.start ? `start ${j.start}` : ''), j.engagement, j.hours_shift || j.shift ? 'skift' : ''].filter(Boolean).join(' · '))}</p>
+      ${j.salary ? `<p class="facts clamp1">${esc(j.salary)}</p>` : ''}
       <div class="tags">${jobTags(j)}</div>
       ${j.scored_by === 'ai' && j.reason ? `<p class="reason clamp2">${esc(j.reason)}</p>` : ''}
     </div>
     <button class="save ${isSaved(j.id) ? 'on' : ''}" data-act="save" data-id="${esc(j.id)}" aria-label="Spara">${icon('heart')}</button>
   </article>`;
 }
+function employerCard(e) {
+  const st = mk(`emp:${e.id}`).st;
+  return `<article class="card tint emp" data-act="employer" data-id="${esc(e.id)}" tabindex="0">
+    <h3 class="clamp2">${esc(e.name)}</h3>
+    <p class="facts clamp1">${esc([e.place, areaName(e.area)].filter((x, i, a) => x && a.indexOf(x) === i).join(' · '))}</p>
+    <p class="reason clamp2">${esc(e.what)}</p>
+    <div class="tags">${st ? `<span class="tag status">${STATUS[st]}</span>` : ''}${e.kind === 'öppen' ? '<span class="tag good">Öppen ansökan</span>' : `<span class="tag">Väntas annonsera${e.expected ? ` ${esc(e.expected)}` : ''}</span>`}
+      ${e.ads.length ? '<span class="tag new">Annons ute nu</span>' : ''}${e.housing === 'ja' ? '<span class="tag good">Boende</span>' : ''}</div></article>`;
+}
 function pairCard(p) {
   const j = J[p.job], h = H[p.home];
   if (!j || !h) return '';
   return `<article class="card tint pair">
-    <div class="mini" data-act="open" data-id="${esc(j.id)}">${ring(j.score)}<div><h3 class="clamp2">${esc(j.title)}</h3><p class="facts clamp1">${esc(j.employer)} · ${esc(j.kommune)}</p></div></div>
+    <div class="mini" data-act="open" data-id="${esc(j.id)}">${ring(j)}<div><h3 class="clamp2">${esc(j.title)}</h3><p class="facts clamp1">${esc(j.employer)} · ${esc(j.kommune)}</p></div></div>
     <div class="link">${icon('car')}<span><b>${p.minutes} min</b> med bil${DATA.summary.estimated_drive ? ' (uppskattat)' : ''}${p.approx ? ' · ungefärlig plats' : ''}</span></div>
     <div class="mini home" data-act="open" data-id="${esc(h.id)}">${h.cover ? `<img src="${esc(h.cover)}" loading="lazy" alt="">` : '<div class="ph"></div>'}
       <div><h3 class="clamp1">${esc(h.place || h.kommune || '')}${h.view ? ' · utsikt' : ''}</h3><p class="facts clamp1">${esc(h.headline || h.title)}</p><p class="pricel"><b>${kr(h.rent)}</b>${h.rent ? ' / mån' : ''}</p></div></div>
@@ -248,7 +284,7 @@ function pairCard(p) {
 
 // ---------- topp och navigation ----------
 function renderNav() {
-  const newJobs = DATA.jobs.filter((j) => isNew(j) && !isHidden(j.id)).length;
+  const newJobs = DATA.jobs.filter((j) => isNew(j) && fits(j) && inArea(j, 'alla') && !isHidden(j.id)).length;
   const tabs = [['idag', 'sun', 'Idag'], ['jobb', 'work', 'Jobb'], ['bostader', 'home', 'Bostäder'], ['karta', 'map', 'Karta'], ['sparat', 'heart', 'Sparat']];
   $('#nav').innerHTML = tabs.map(([id, ic, label]) => `<button data-act="tab" data-tab="${id}" class="${ui.tab === id ? 'on' : ''}" aria-current="${ui.tab === id ? 'page' : 'false'}">
     ${icon(ic)}${label}${id === 'jobb' && newJobs && newCut ? `<span class="nbadge">${newJobs > 99 ? '99+' : newJobs}</span>` : ''}</button>`).join('');
@@ -270,13 +306,13 @@ function renderTop() {
   const kind = ui.tab === 'jobb' ? 'jobs' : 'homes';
   const n = activeFilters(kind);
   const quick = kind === 'jobs'
-    ? [['onlyNew', 'Nya'], ['housing', 'Boende erbjuds'], ['start', 'Start passar'], ['noLacks', 'Utan krav jag saknar']]
-    : [['onlyNew', 'Nya'], ['view', 'Utsikt'], ['moveIn', 'Ledig jan/feb'], ['noShared', 'Ej delat boende']];
+    ? [['onlyNew', 'Nya'], ['period', 'Kan passa perioden'], ['housing', 'Boende erbjuds'], ['noLacks', 'Utan krav jag saknar']]
+    : [['onlyNew', 'Nya'], ['view', 'Utsikt'], ['moveIn', DATA.move_in_label], ['noShared', 'Ej delat boende']];
   top.innerHTML = `<div class="wrap">
     <div class="bar"><div class="title">${kind === 'jobs' ? 'Jobb' : 'Bostäder'}</div>${settingsBtn}</div>
     <div class="searchrow"><label class="search">${icon('search')}<input id="q" type="search" enterkeyhint="search" placeholder="${kind === 'jobs' ? 'Titel, arbetsgivare eller ort' : 'Ort, adress eller ord i annonsen'}" value="${esc(ui[kind].q)}"></label>
       <button class="iconbtn" data-act="filters" data-kind="${kind}" aria-label="Filter">${icon('filter')}${n ? `<span class="dot">${n}</span>` : ''}</button></div>
-    <div class="chips">${areaChips(kind)}<span class="divider"></span>
+    <div class="chips">${kind === 'jobs' ? `<button class="chip summer ${ui.jobs.summer ? 'on' : ''}" data-act="toggle" data-kind="jobs" data-key="summer">${icon('sun')} Sommar ${shortPeriod()}</button><span class="divider"></span>` : ''}${areaChips(kind)}<span class="divider"></span>
       ${quick.map(([k, label]) => `<button class="chip ${ui[kind][k] ? 'on' : ''}" data-act="toggle" data-kind="${kind}" data-key="${k}">${label}</button>`).join('')}</div></div>`;
 }
 
@@ -285,15 +321,15 @@ function viewToday() {
   const s = DATA.summary;
   const hour = new Date().getHours();
   const hello = hour < 5 ? 'God natt' : hour < 10 ? 'God morgon' : hour < 18 ? 'Hej' : 'God kväll';
-  const fresh = (x) => isNew(x) && !isHidden(x.id);
-  const newJobs = DATA.jobs.filter(fresh), newHomes = DATA.homes.filter(fresh);
+  const fresh = (x) => isNew(x) && !isHidden(x.id) && inArea(x, 'alla');
+  const newJobs = DATA.jobs.filter((j) => fresh(j) && fits(j)), newHomes = DATA.homes.filter(fresh);
   const headline = newJobs.length || newHomes.length
-    ? `${plural(newJobs.length, 'nytt jobb', 'nya jobb')} och ${plural(newHomes.length, 'ny bostad', 'nya bostäder')}`
+    ? [newJobs.length ? plural(newJobs.length, 'nytt jobb', 'nya jobb') : '', newHomes.length ? plural(newHomes.length, 'ny bostad', 'nya bostäder') : ''].filter(Boolean).join(' och ')
     : 'Inget nytt sedan sist';
-  const topJobs = (newJobs.length >= 3 ? newJobs : DATA.jobs.filter((j) => !isHidden(j.id) && !mk(j.id).st)).slice(0, 8);
-  const homes = (newHomes.length >= 2 ? newHomes : DATA.homes.filter((h) => !isHidden(h.id))).slice(0, 8);
+  const topJobs = (newJobs.length >= 3 ? newJobs : DATA.jobs.filter((j) => fits(j) && inArea(j, 'alla') && !isHidden(j.id) && !mk(j.id).st)).slice(0, 10);
+  const homes = (newHomes.length >= 2 ? newHomes : DATA.homes.filter((h) => !isHidden(h.id) && inArea(h, 'alla'))).slice(0, 8);
   const pairs = DATA.pairs.filter((p) => J[p.job] && H[p.home] && !isHidden(p.job) && !isHidden(p.home)).slice(0, 6);
-  const soon = DATA.jobs.filter((j) => !isHidden(j.id) && !mk(j.id).st && dueInfo(j).soon && (isSaved(j.id) || j.score >= 4))
+  const soon = DATA.jobs.filter((j) => !isHidden(j.id) && inArea(j, 'alla') && !mk(j.id).st && fits(j) && dueInfo(j).days !== null && dueInfo(j).days >= 0 && dueInfo(j).days <= 14 && (isSaved(j.id) || j.level >= 4))
     .sort((a, b) => dueInfo(a).days - dueInfo(b).days).slice(0, 6);
   const updated = new Date(DATA.generated).toLocaleString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   const section = (title, tab, body, cls = '') => body ? `<div class="sec"><h2>${title}</h2>${tab ? `<button data-act="tab" data-tab="${tab}">Visa alla</button>` : ''}</div><div class="rail ${cls}">${body}</div>` : '';
@@ -301,16 +337,18 @@ function viewToday() {
   return `<section class="hero">
       <div class="eyebrow">${esc(updated)}</div>
       <h1>${hello}. ${esc(headline)}.</h1>
-      <p class="muted small">${since}</p></section>
-    ${section(newHomes.length >= 2 ? 'Nya bostäder' : 'Bostäder för dig', 'bostader', homes.map((h) => homeCard(h, 'wide')).join(''))}
-    ${section(newJobs.length >= 3 ? 'Nya jobb' : 'Jobb som passar dig', 'jobb', topJobs.map(jobCard).join(''), 'narrow')}
+      <p class="muted small">${since}</p>
+      <button class="btn primary summerbtn" data-act="summer">${icon('sun')} Sommarjobb ${shortPeriod()}: ${DATA.jobs.filter((j) => isSummer(j) && inArea(j, 'alla') && !isHidden(j.id)).length} st</button></section>
+    ${section('Frist inom två veckor', '', soon.map(jobCard).join(''), 'narrow')}
+    ${section(newJobs.length >= 3 ? 'Nya jobb' : 'Bäst för dig just nu', 'jobb', topJobs.map(jobCard).join(''), 'narrow')}
+    ${section('Sök innan de annonserar', 'arbetsgivare', employerList().filter((e) => !mk(`emp:${e.id}`).st).slice(0, 8).map(employerCard).join(''), 'narrow')}
     ${section('Brev klara att skicka', '', DATA.jobs.filter((j) => (DATA.letters || {})[j.id] && !isHidden(j.id) && !mk(j.id).st).slice(0, 8).map(jobCard).join(''), 'narrow')}
     ${section('Jobb + bostad nära varandra', 'par', pairs.map(pairCard).join(''))}
-    ${section('Frist snart', '', soon.map(jobCard).join(''), 'narrow')}
+    ${section(newHomes.length >= 2 ? 'Nya bostäder' : 'Bostäder för dig', 'bostader', homes.map((h) => homeCard(h, 'wide')).join(''))}
     <div class="sec"><h2>Läget just nu</h2></div>
     <div class="nums" style="margin:0 16px 14px">
-      <button class="num" data-act="tab" data-tab="bostader"><b>${s.homes}</b><span>bostäder</span>${newHomes.length ? `<em>+${newHomes.length} nya</em>` : ''}</button>
-      <button class="num" data-act="tab" data-tab="jobb"><b>${s.jobs}</b><span>jobb</span>${newJobs.length ? `<em>+${newJobs.length} nya</em>` : ''}</button>
+      <button class="num" data-act="tab" data-tab="bostader"><b>${DATA.homes.filter((h) => inArea(h, 'alla')).length}</b><span>bostäder</span>${newHomes.length ? `<em>+${newHomes.length} nya</em>` : ''}</button>
+      <button class="num" data-act="tab" data-tab="jobb"><b>${s.fitting_jobs}</b><span>jobb som kan passa</span>${newJobs.length ? `<em>+${newJobs.length} nya</em>` : ''}</button>
       <button class="num" data-act="tab" data-tab="par"><b>${s.pairs}</b><span>jobb + bostad</span></button>
     </div>
     <div class="panel"><table>
@@ -326,7 +364,8 @@ function filterPills(kind) {
   if (f.q.trim()) pill(`"${f.q.trim()}"`, `data-act="clearq" data-kind="${kind}"`);
   if (kind === 'jobs') {
     f.cats.forEach((c) => pill(DATA.categories[c] || c, `data-act="cat" data-val="${c}"`));
-    if (f.min) pill(`Betyg ${f.min}+`, 'data-act="set" data-kind="jobs" data-key="min" data-val="0"');
+    if (!f.period) pill('Visar även fel period', 'data-act="toggle" data-kind="jobs" data-key="period"');
+    if (f.min) pill(`Minst ${DATA.limits.levels[f.min - 2]} poäng`, 'data-act="set" data-kind="jobs" data-key="min" data-val="0"');
     if (f.english) pill('Engelska räcker', 'data-act="toggle" data-kind="jobs" data-key="english"');
     if (!f.hideApplied) pill('Visar även sökta', 'data-act="toggle" data-kind="jobs" data-key="hideApplied"');
   } else if (f.maxRent < DEF.homes.maxRent) pill(`Högst ${nf(f.maxRent)} kr`, `data-act="set" data-kind="homes" data-key="maxRent" data-val="${DEF.homes.maxRent}"`);
@@ -335,12 +374,13 @@ function filterPills(kind) {
 }
 
 function viewList(kind) {
+  if (kind === 'jobs' && ui.jobs.seg === 'arbetsgivare') return viewEmployers();
   const items = kind === 'jobs' ? jobList() : homeList();
   const f = ui[kind];
-  const sorts = kind === 'jobs' ? [['match', 'Bäst match'], ['new', 'Nyast'], ['due', 'Frist snart']] : [['best', 'Bäst för dig'], ['new', 'Nyast'], ['cheap', 'Lägst hyra'], ['big', 'Störst']];
+  const sorts = kind === 'jobs' ? [['match', 'Bäst totalt'], ['pay', 'Bäst ekonomi'], ['chance', 'Störst chans'], ['exp', 'Störst upplevelse'], ['new', 'Nyast'], ['due', 'Frist snart']] : [['best', 'Bäst för dig'], ['cheap', 'Lägst hyra'], ['new', 'Nyast'], ['big', 'Störst']];
   const noun = kind === 'jobs' ? 'jobb' : (items.length === 1 ? 'bostad' : 'bostäder');
   const seg = kind === 'homes' ? `<div class="seg" style="margin:0 16px 12px">${[['alla', 'Alla'], ['hus', 'Hus och hytter'], ['big', 'Stora hus']]
-    .map(([v, l]) => `<button data-act="set" data-kind="homes" data-key="seg" data-val="${v}" class="${f.seg === v ? 'on' : ''}">${l}</button>`).join('')}</div>` : '';
+    .map(([v, l]) => `<button data-act="set" data-kind="homes" data-key="seg" data-val="${v}" class="${f.seg === v ? 'on' : ''}">${l}</button>`).join('')}</div>` : jobSeg();
   const cards = kind === 'jobs' ? `<div class="list">${items.slice(0, limit).map(jobCard).join('')}</div>`
     : `<div class="masonry">${items.slice(0, limit).map((h, i) => homeCard(h, 'tile', i)).join('')}</div>`;
   const empty = `<div class="empty">${icon('search')}<b>Inget matchar just nu</b>Prova att ta bort ett filter eller byta område.<br><br><button class="btn" data-act="reset" data-kind="${kind}">Rensa filter</button></div>`;
@@ -350,9 +390,19 @@ function viewList(kind) {
     ${items.length ? `${cards}${items.length > limit ? '<div class="more" id="more"></div>' : ''}` : empty}`;
 }
 
+const jobSeg = () => `<div class="seg" style="margin:0 16px 12px">${[['annonser', 'Annonser'], ['arbetsgivare', `Öppna ansökningar och tips ${(DATA.employers || []).length || ''}`]]
+  .map(([v, l]) => `<button data-act="set" data-kind="jobs" data-key="seg" data-val="${v}" class="${ui.jobs.seg === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+function viewEmployers() {
+  const items = employerList(), open = items.filter((e) => e.kind === 'öppen'), wait = items.filter((e) => e.kind !== 'öppen');
+  const block = (title, text, rows) => rows.length ? `<div class="sec"><h2>${title} (${rows.length})</h2></div><p class="muted small" style="padding:0 16px 12px">${text}</p><div class="list">${rows.map(employerCard).join('')}</div>` : '';
+  return `${jobSeg()}${block('Tar emot öppna ansökningar', 'Du kan söka i dag, även utan annons.', open)}
+    ${block('Väntas rekrytera inför sommaren', 'Bedömning utifrån tidigare års annonser. Hör av dig innan de annonserar.', wait)}
+    ${items.length ? '' : `<div class="empty">${icon('search')}<b>Inga arbetsgivare här än</b>Listan fylls på av den dagliga webbsökningen.</div>`}`;
+}
+
 function viewPairs() {
   const items = DATA.pairs.filter((p) => J[p.job] && H[p.home] && !isHidden(p.job) && !isHidden(p.home));
-  return `<p class="muted small" style="padding:6px 16px 12px">${items.length} kombinationer där ett bra jobb och en bostad ligger högst ${DATA.limits.drive} minuter från varandra med bil${DATA.summary.estimated_drive ? ' (uppskattad körtid)' : ''}.</p>
+  return `<p class="muted small" style="padding:6px 16px 12px">${items.length} kombinationer där ett jobb som kan passa perioden och en bostad ligger högst ${DATA.limits.drive} minuter från varandra med bil${DATA.summary.estimated_drive ? ' (uppskattad körtid)' : ''}.</p>
     <div class="list">${items.map(pairCard).join('') || '<div class="empty"><b>Inga kombinationer just nu</b></div>'}</div>`;
 }
 
@@ -360,19 +410,20 @@ function viewSaved() {
   const all = [...DATA.jobs, ...DATA.homes];
   const applied = DATA.jobs.filter((j) => mk(j.id).st);
   const sj = DATA.jobs.filter((j) => isSaved(j.id) && !mk(j.id).st), sh = DATA.homes.filter((h) => isSaved(h.id));
-  const gone = all.filter((x) => isHidden(x.id));
-  const tabs = [['ansokningar', `Ansökningar ${applied.length || ''}`], ['jobb', `Jobb ${sj.length || ''}`], ['bostader', `Bostäder ${sh.length || ''}`], ['dolda', `Dolda ${gone.length || ''}`]];
+  const gone = all.filter((x) => isHidden(x.id)), goneEmp = (DATA.employers || []).filter((e) => isHidden(`emp:${e.id}`));
+  const sentOpen = (DATA.employers || []).filter((e) => mk(`emp:${e.id}`).st);
+  const tabs = [['ansokningar', `Ansökningar ${applied.length + sentOpen.length || ''}`], ['jobb', `Jobb ${sj.length || ''}`], ['bostader', `Bostäder ${sh.length || ''}`], ['dolda', `Dolda ${gone.length + goneEmp.length || ''}`]];
   const tiles = (rows) => `<div class="masonry">${rows.map((h, i) => homeCard(h, 'tile', i)).join('')}</div>`;
   let body = '';
   const empty = (title, text) => `<div class="empty">${icon('heart')}<b>${title}</b>${text}</div>`;
   if (ui.saved === 'ansokningar') {
-    body = applied.length ? Object.entries(STATUS).map(([k, label]) => {
-      const rows = applied.filter((j) => mk(j.id).st === k);
-      return rows.length ? `<div class="sec"><h2>${label} (${rows.length})</h2></div><div class="list">${rows.map(jobCard).join('')}</div>` : '';
+    body = applied.length || sentOpen.length ? Object.entries(STATUS).map(([k, label]) => {
+      const rows = applied.filter((j) => mk(j.id).st === k), emps = sentOpen.filter((e) => mk(`emp:${e.id}`).st === k);
+      return rows.length || emps.length ? `<div class="sec"><h2>${label} (${rows.length + emps.length})</h2></div><div class="list">${rows.map(jobCard).join('')}${emps.map(employerCard).join('')}</div>` : '';
     }).join('') : empty('Inga ansökningar än', 'Öppna ett jobb och markera det som sökt, så håller appen ordning på var du står.');
   } else if (ui.saved === 'jobb') body = sj.length ? `<div class="list">${sj.map(jobCard).join('')}</div>` : empty('Inga sparade jobb', 'Tryck på hjärtat på ett jobb för att spara det här.');
   else if (ui.saved === 'bostader') body = sh.length ? tiles(sh) : empty('Inga sparade bostäder', 'Tryck på hjärtat på en bostad för att spara den här.');
-  else body = gone.length ? `<div class="list">${gone.filter((x) => x.id in J).map(jobCard).join('')}</div>${tiles(gone.filter((x) => x.id in H))}` : empty('Inget dolt', 'Det du markerar som "Inte för mig" hamnar här och kan tas tillbaka.');
+  else body = gone.length || goneEmp.length ? `<div class="list">${gone.filter((x) => x.id in J).map(jobCard).join('')}${goneEmp.map(employerCard).join('')}</div>${tiles(gone.filter((x) => x.id in H))}` : empty('Inget dolt', 'Det du markerar som "Inte för mig" hamnar här och kan tas tillbaka.');
   return `<div class="seg" style="margin:4px 16px 14px">${tabs.map(([v, l]) => `<button data-act="savedtab" data-val="${v}" class="${ui.saved === v ? 'on' : ''}">${l}</button>`).join('')}</div>${body}
     <p class="muted small" style="padding:22px 16px 0;text-align:center">Sparat, dolt och anteckningar finns bara på den här enheten. Säkerhetskopiera under inställningar.</p>`;
 }
@@ -442,8 +493,8 @@ async function miniMap(sheet, item, others) {
   const pts = [[item.lat, item.lon]];
   const pin = (x, html, cls, z) => L.marker([x.lat, x.lon], { icon: L.divIcon({ className: '', html: `<span class="pin ${cls}">${html}</span>`, iconSize: [0, 0] }), zIndexOffset: z })
     .on('click', () => { if (x.id !== item.id) openItem(x.id); }).addTo(map);
-  others.filter((x) => x.lat != null).slice(0, 14).forEach((x) => { pts.push([x.lat, x.lon]); pin(x, x.id in J ? x.score : (x.rent ? nf(x.rent) + ' kr' : 'Bostad'), x.id in J ? 'job' : '', 0); });
-  pin(item, item.id in J ? item.score : (item.rent ? nf(item.rent) + ' kr' : 'Här'), item.id in J ? 'job here' : 'view', 900);
+  others.filter((x) => x.lat != null).slice(0, 14).forEach((x) => { pts.push([x.lat, x.lon]); pin(x, x.id in J ? x.total : (x.rent ? nf(x.rent) + ' kr' : 'Bostad'), x.id in J ? 'job' : '', 0); });
+  pin(item, item.id in J ? item.total : (item.rent ? nf(item.rent) + ' kr' : 'Här'), item.id in J ? 'job here' : 'view', 900);
   if (pts.length > 1) map.fitBounds(pts, { padding: [34, 34], maxZoom: 13 }); else map.setView(pts[0], 12);
 }
 
@@ -466,15 +517,15 @@ function homeSheet(id) {
         <div class="pad">
           <h1 style="margin-top:20px;font-size:1.5rem">${esc(h.headline || h.title)}</h1>
           <p class="facts" style="margin-top:6px">${esc([h.address || h.place, areaName(h.area)].filter(Boolean).join(' · '))}</p>
-          <div class="tags">${isNew(h) ? '<span class="tag new">Ny</span>' : ''}${h.view ? '<span class="tag view">Utsikt</span>' : ''}${h.move_in_fits ? '<span class="tag good">Ledig jan/feb 2027</span>' : ''}
+          <div class="tags">${isNew(h) ? '<span class="tag new">Ny</span>' : ''}${h.view ? '<span class="tag view">Utsikt</span>' : ''}${h.move_in_fits ? `<span class="tag good">${esc(DATA.move_in_label)} 2027</span>` : ''}${h.cheap ? '<span class="tag good">Låg hyra</span>' : ''}
             ${h.big_house ? '<span class="tag">Stort hus</span>' : ''}${h.shared ? '<span class="tag">Delat boende</span>' : ''}${h.geo_approx ? '<span class="tag warn">Ungefärlig plats</span>' : ''}</div>
           <dl class="dl">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
           ${h.includes ? `<p class="facts" style="margin-top:12px">Ingår i hyran: ${esc(h.includes)}</p>` : ''}
           ${h.text ? `<div class="block"><h2>Om bostaden</h2><p class="prose clamp" id="prose">${esc(h.text)}</p><button class="textbtn" data-act="expand">Visa mer</button></div>` : ''}
           ${(h.amenities || []).length ? `<div class="block"><h2>Detta finns</h2><div class="tags">${h.amenities.map((a) => `<span class="tag">${esc(a)}</span>`).join('')}</div></div>` : ''}
           <div class="block"><h2>Jobb inom ${DATA.limits.drive} minuter</h2>
-            ${h.lat != null ? `<div class="minimap" aria-label="Karta över bostaden och jobb i närheten"></div><p class="muted small" style="margin:8px 0 6px">${h.geo_approx ? 'Bostadens plats är ungefärlig. ' : ''}Svarta punkter är jobb, siffran är betyget.</p>` : ''}
-            ${near.length ? `<div class="nearby">${near.slice(0, 8).map((n) => { const j = J[n.id]; return `<button data-act="open" data-id="${esc(j.id)}">${ring(j.score)}<div><b>${esc(j.title)}</b><div class="facts">${esc(j.employer)} · ${esc(j.kommune)}</div></div><div class="min">${n.min} min<small>bil</small></div></button>`; }).join('')}</div>
+            ${h.lat != null ? `<div class="minimap" aria-label="Karta över bostaden och jobb i närheten"></div><p class="muted small" style="margin:8px 0 6px">${h.geo_approx ? 'Bostadens plats är ungefärlig. ' : ''}Svarta punkter är jobb, siffran är totalpoängen.</p>` : ''}
+            ${near.length ? `<div class="nearby">${near.slice(0, 8).map((n) => { const j = J[n.id]; return `<button data-act="open" data-id="${esc(j.id)}">${ring(j)}<div><b>${esc(j.title)}</b><div class="facts">${esc(j.employer)} · ${esc(j.kommune)}</div></div><div class="min">${n.min} min<small>bil</small></div></button>`; }).join('')}</div>
               ${near.length > 8 ? `<p class="muted small" style="margin-top:8px">och ${near.length - 8} till</p>` : ''}` : '<p class="muted">Inga bra jobb inom körtiden just nu.</p>'}</div>
           <div class="block"><h2>Din anteckning</h2><textarea data-note="${esc(id)}" placeholder="Till exempel: mejlade hyresvärden 14 nov.">${esc(mk(id).note || '')}</textarea></div>
           <div class="block row">${h.lat != null ? `<a class="btn" href="${mapsUrl(h)}" target="_blank" rel="noopener">${icon('pin')} Karta</a>` : ''}
@@ -507,16 +558,36 @@ function jobSheet(id) {
     body: () => {
       const due = dueInfo(j), st = mk(id).st || '', letter = (DATA.letters || {})[id];
       const near = (nearJob[id] || []).filter((n) => H[n.id] && !isHidden(n.id)).sort((a, b) => a.min - b.min);
-      const facts = [['Arbetsgivare', j.employer], ['Ort', `${j.kommune}, ${areaName(j.area)}`], ['Omfattning', [j.extent, j.engagement].filter(Boolean).join(', ') || 'Saknas'],
-        ['Start', j.start || 'Saknas'], ['Ansökningsfrist', due.label.replace(/^Frist:? ?/i, '') || 'Saknas'], ['Boende', j.housing === 'ja' ? 'Erbjuds' : j.housing === 'nej' ? 'Ordnas inte' : 'Okänt']];
+      const check = checkedInfo(j), dash = 'Står inte i annonsen', parts = j.parts || {}, pay = j.pay;
+      const read = j.scored_by === 'ai', unread = read ? dash : 'Inte utläst än';
+      const facts = [['Arbetsgivare', j.employer], ['Plats', [j.city, j.kommune, areaName(j.area)].filter((x, i, a2) => x && a2.findIndex((y) => y && y.toLowerCase() === x.toLowerCase()) === i).join(', ')],
+        ['Anställningsperiod', j.period || (j.start ? `Start ${j.start}` : unread)], ['Anställning', [j.extent, j.engagement].filter(Boolean).join(', ') || dash],
+        ['Lön', j.salary || unread], ['Tillägg och övertid', [j.supplements, j.overtime ? 'Övertid nämns' : ''].filter(Boolean).join('. ') || unread],
+        ['Arbetstider och skift', j.hours || (j.shift ? 'Skift eller turnus nämns' : unread)],
+        ['Boende', j.housing === 'ja' ? `Erbjuds${j.housing_cost ? `, ${j.housing_cost}` : ' (kostnad anges inte)'}` : j.housing === 'nej' ? 'Ordnas inte' : unread],
+        ['Sista ansökningsdag', due.days !== null ? `${due.date.toLocaleDateString('sv-SE', { day: 'numeric', month: 'long', year: 'numeric' })} (${due.days === 0 ? 'i dag' : due.days === 1 ? 'i morgon' : `om ${due.days} dagar`})` : (j.due || dash)],
+        ['Övriga villkor', j.benefits || unread]];
+      const est = [];
+      if (pay && pay.basis === 'annons') est.push(`Hela perioden ger ungefär <b>${nf(pay.period_total)} kr brutto</b>: ${perHour(pay.hour)} gånger ${pay.hours} timmar heltid, utan tillägg. Timlönen kommer från annonsen.`);
+      else if (pay) est.push(`Annonsen anger ingen lönesiffra. Golvet är <b>${perHour(pay.hour)}</b> (<a href="${esc(DATA.pay_source)}" target="_blank" rel="noopener">${esc(pay.label)}</a>). Det ger minst ungefär <b>${nf(pay.period_total)} kr brutto</b> för ${pay.hours} timmar heltid ${periodText()}.`);
+      else est.push('Lönen går inte att uppskatta: annonsen anger ingen siffra och yrket saknar lagstadgad minimilön. Fråga arbetsgivaren.');
+      if (j.housing !== 'ja') est.push(j.cheapest_home ? `Billigaste privata boende i kommunen just nu: <b>${nf(j.cheapest_home)} kr/mån</b> i appens bostadslista.` : 'Inga privata bostäder i kommunen finns i appen just nu.');
+      est.push(`${j.period_fits === 'ja' ? 'Perioden ser ut att passa' : j.period_fits === 'kanske' ? 'Perioden kan passa, men fråga' : 'Perioden ser inte ut att passa'} ${periodText()}.`);
+      const bars = [['ekonomi', 'Ekonomi'], ['chans', 'Chans att få jobbet'], ['boende', 'Boende'], ['upplevelse', 'Upplevelse']];
       return `<div class="pad">
-          <div style="display:grid;grid-template-columns:62px 1fr;gap:16px;align-items:center;margin-top:6px">${ring(j.score, 'big')}
-            <div><h1 style="font-size:1.4rem">${esc(j.title)}</h1><p class="facts" style="margin-top:4px">${esc(j.employer)} · ${esc(j.kommune)}</p></div></div>
+          <div style="display:grid;grid-template-columns:62px 1fr;gap:16px;align-items:center;margin-top:6px">${ring(j, 'big')}
+            <div><h1 style="font-size:1.4rem">${esc(j.title)}</h1><p class="facts" style="margin-top:4px">${esc(j.employer)} · ${esc(j.city || j.kommune)}</p></div></div>
           <div class="tags">${jobTags(j, true)}</div>
-          ${j.reason ? `<div class="callout" style="margin-top:16px">${icon('check')}<div><b>${j.scored_by === 'ai' ? 'Varför betyget' : 'Preliminärt betyg'}</b><div class="facts" style="color:var(--ink)">${esc(j.reason)}</div></div></div>` : ''}
-          ${(j.lacks || []).length ? `<div class="callout warn" style="margin-top:10px">${icon('eyeoff')}<div><b>Krav du kanske saknar</b><div>${esc(j.lacks.join(', '))}</div></div></div>` : ''}
-          <dl class="dl">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-          ${(j.requirements || []).length ? `<div class="block"><h2>Krav i annonsen</h2><div class="tags">${j.requirements.map((r) => `<span class="tag">${esc(r)}</span>`).join('')}</div></div>` : ''}
+          <p class="check ${check.ok ? '' : 'old'}">${icon(check.ok ? 'check' : 'refresh')} ${esc(check.text)}${check.ok ? '' : '. Kontrollera annonsen innan du söker.'}</p>
+          <div class="block"><h2>Match mot din erfarenhet: ${j.score} av 5</h2><p class="prose" style="margin:0">${esc(j.reason || '')}</p>
+            ${read ? '' : '<p class="muted small" style="margin-top:6px">Preliminärt. Annonsen läses igenom av Claude vid nästa morgonkörning.</p>'}
+            ${(j.lacks || []).length ? `<div class="callout warn" style="margin-top:12px">${icon('eyeoff')}<div><b>Krav du kanske saknar</b><div>${esc(j.lacks.join(', '))}</div></div></div>` : ''}</div>
+          <div class="block"><h2>Bekräftat i annonsen</h2>
+            <dl class="dl wide">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd class="${v === dash || v === unread ? 'none' : ''}">${esc(v)}</dd></div>`).join('')}</dl>
+            ${(j.requirements || []).length ? `<h3 style="margin:16px 0 8px">Kvalifikationskrav</h3><div class="tags">${j.requirements.map((r) => `<span class="tag wrap">${esc(r)}</span>`).join('')}</div>` : ''}</div>
+          <div class="block est"><h2>Uppskattningar</h2><ul>${est.map((x) => `<li>${x}</li>`).join('')}</ul></div>
+          <div class="block"><h2>Därför ${j.total} av 100</h2><div class="bars">${bars.map(([k, l]) => `<div><span>${l}</span><i><b style="width:${((parts[k] || 0) / 5) * 100}%"></b></i><em>${String(parts[k] ?? '–').replace('.', ',')}</em></div>`).join('')}</div>
+            <p class="muted small" style="margin-top:10px">Delarna är bedömda 1–5. Område, yrke och hur väl perioden passar ger plus eller minus. En låg lön tar aldrig bort ett jobb.</p></div>
           <div class="block"><h2>Min ansökan</h2>
             <div class="seg">${[['', 'Inte sökt'], ...Object.entries(STATUS)].map(([k, l]) => `<button data-act="status" data-id="${esc(id)}" data-val="${k}" class="${st === k ? 'on' : ''}">${l}</button>`).join('')}</div>
             <textarea data-note="${esc(id)}" placeholder="Anteckning: vem du pratade med, när du sökte, vad som sades.">${esc(mk(id).note || '')}</textarea>
@@ -530,18 +601,41 @@ function jobSheet(id) {
               <a class="btn block quiet" style="margin-top:10px" href="${esc(letterUrl(j))}" target="_blank" rel="noopener">${icon('pen')} Skriv brev med Claude</a>`}</div>
           <div class="block"><h2>Bostäder inom ${DATA.limits.drive} minuter</h2>
             ${j.lat != null ? `<div class="minimap" aria-label="Karta över arbetsplatsen och bostäder i närheten"></div><p class="muted small" style="margin:8px 0 6px">${j.geo_approx ? 'Annonsen saknar adress, så jobbet visas mitt i kommunen. ' : ''}Prislapparna är bostäder.</p>` : ''}
-            ${j.lacks && j.lacks.length || j.score < 3 ? '<p class="muted">Bostäder paras bara ihop med jobb som har betyg 3 eller högre och inga saknade krav.</p>'
+            ${(j.lacks && j.lacks.length) || !fits(j) || j.level < 2 ? '<p class="muted">Bostäder paras bara ihop med jobb som kan passa perioden och inte kräver något du saknar.</p>'
               : near.length ? `<div class="nearby">${near.slice(0, 8).map((n) => { const h = H[n.id]; return `<button data-act="open" data-id="${esc(h.id)}">${h.cover ? `<img src="${esc(h.cover)}" loading="lazy" alt="">` : '<div class="ph"></div>'}<div><b>${esc(h.headline || h.title)}</b><div class="facts">${kr(h.rent)} · ${esc(h.place || h.kommune || '')}</div></div><div class="min">${n.min} min<small>bil</small></div></button>`; }).join('')}</div>`
               : '<p class="muted">Inga bostäder inom körtiden just nu.</p>'}</div>
           <div class="block row">${j.lat != null ? `<a class="btn" href="${mapsUrl(j)}" target="_blank" rel="noopener">${icon('pin')} Karta</a>` : ''}
             <button class="btn ${isHidden(id) ? 'on' : ''}" data-act="hide" data-id="${esc(id)}">${icon('eyeoff')} ${isHidden(id) ? 'Visa igen' : 'Inte för mig'}</button></div>
-          <p class="muted small" style="margin-top:14px">Källa: ${j.source === 'nav' ? 'NAV / arbeidsplassen.no' : 'FINN'}${j.geo_approx ? ' · platsen på kartan är kommunens mittpunkt' : ''}</p>
+          <p class="muted small" style="margin-top:14px">Källa: ${esc(sourceName(j))}${j.geo_approx ? ' · platsen på kartan är kommunens mittpunkt' : ''}</p>
         </div>`;
     },
     mount: (sheet) => miniMap(sheet, j, (nearJob[id] || []).filter((n) => H[n.id] && !isHidden(n.id)).map((n) => H[n.id])),
-    bar: () => `<div class="info"><b>Betyg ${j.score} av 5</b><span>${esc(dueInfo(j).label || 'Ingen frist angiven')}</span></div>
+    bar: () => `<div class="info"><b>${j.total} av 100</b><span>${esc(dueInfo(j).label || 'Ingen frist angiven')}</span></div>
       <button class="btn sq ${isSaved(id) ? 'on' : ''}" data-act="save" data-id="${esc(id)}" aria-label="Spara">${icon('heart')}</button>
       <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener">Annons ${icon('out')}</a>`,
+  };
+}
+
+function employerSheet(id) {
+  const e = E[id], key = `emp:${id}`;
+  return {
+    title: e.name, tools: () => '',
+    body: () => {
+      const st = mk(key).st || '', ads = e.ads.map((x) => J[x]).filter(Boolean);
+      const list = (rows) => `<ul>${rows.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+      return `<div class="pad"><h1 style="font-size:1.4rem;margin-top:8px">${esc(e.name)}</h1><p class="facts" style="margin-top:4px">${esc([e.place, areaName(e.area)].filter(Boolean).join(' · '))}</p>
+        <div class="tags">${e.kind === 'öppen' ? '<span class="tag good">Öppen ansökan</span>' : '<span class="tag">Väntas rekrytera</span>'}${e.housing === 'ja' ? '<span class="tag good">Boende</span>' : ''}${e.cats.map((c) => `<span class="tag">${esc(DATA.categories[c] || c)}</span>`).join('')}</div>
+        <div class="block"><h2>Vad du kan söka</h2><p class="prose" style="margin:0">${esc(e.what)}</p>${e.why ? `<p class="facts" style="margin-top:8px">${esc(e.why)}</p>` : ''}</div>
+        ${ads.length ? `<div class="block"><h2>Annonser ute nu</h2><div class="nearby">${ads.map((j) => `<button data-act="open" data-id="${esc(j.id)}">${ring(j)}<div><b>${esc(j.title)}</b><div class="facts">${esc(j.kommune)}</div></div><div class="min"></div></button>`).join('')}</div></div>` : ''}
+        ${e.confirmed.length ? `<div class="block"><h2>Bekräftat</h2>${list(e.confirmed)}</div>` : ''}
+        <div class="block est"><h2>Uppskattningar</h2>${list([...(e.expected && e.expected !== 'löpande' ? [`Sommarjobben annonseras troligen ${e.expected}.`] : []), ...e.estimated])}</div>
+        <div class="block"><h2>Min ansökan</h2><div class="seg">${[['', 'Inte sökt'], ...Object.entries(STATUS)].map(([k, l]) => `<button data-act="status" data-id="${esc(key)}" data-val="${k}" class="${st === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+          <textarea data-note="${esc(key)}" placeholder="Anteckning: vem du mejlade och när.">${esc(mk(key).note || '')}</textarea></div>
+        <div class="block row"><a class="btn" href="${esc(e.source_url)}" target="_blank" rel="noopener">Källa ${icon('out')}</a><button class="btn" data-act="hide" data-id="${esc(key)}">${icon('eyeoff')} ${isHidden(key) ? 'Visa igen' : 'Inte för mig'}</button></div>
+        <p class="muted small" style="margin-top:14px">Kontrollerad ${esc(e.checked || 'okänt datum')}.</p></div>`;
+    },
+    bar: () => `<div class="info"><b>${e.kind === 'öppen' ? 'Sök i dag' : 'Hör av dig tidigt'}</b><span>${esc(e.expected || '')}</span></div>
+      <a class="btn primary" href="${esc(e.apply_url || e.source_url)}" target="_blank" rel="noopener">${e.kind === 'öppen' ? 'Till ansökan' : 'Kontakt'} ${icon('out')}</a>`,
   };
 }
 
@@ -568,12 +662,12 @@ function triageSheet(kind) {
             ${x.text ? `<p class="prose clamp" style="margin-top:14px">${esc(x.text)}</p>` : ''}
             <button class="textbtn" data-act="open" data-id="${esc(id)}">Visa allt om bostaden</button></div></div>`;
       }
-      return `<div class="tri pad" data-swipe><div style="display:grid;grid-template-columns:62px 1fr;gap:16px;align-items:center;margin-top:10px">${ring(x.score, 'big')}
+      return `<div class="tri pad" data-swipe><div style="display:grid;grid-template-columns:62px 1fr;gap:16px;align-items:center;margin-top:10px">${ring(x, 'big')}
           <div><h1 style="font-size:1.4rem">${esc(x.title)}</h1><p class="facts" style="margin-top:4px">${esc(x.employer)} · ${esc(x.kommune)}</p></div></div>
         <div class="tags">${jobTags(x, true)}</div>
         ${x.reason ? `<div class="callout" style="margin-top:16px">${icon('check')}<div>${esc(x.reason)}</div></div>` : ''}
         ${(x.lacks || []).length ? `<div class="callout warn" style="margin-top:10px">${icon('eyeoff')}<div><b>Krav du kanske saknar</b>${esc(x.lacks.join(', '))}</div></div>` : ''}
-        <dl class="dl">${[['Omfattning', [x.extent, x.engagement].filter(Boolean).join(', ') || 'Saknas'], ['Start', x.start || 'Saknas'], ['Frist', dueInfo(x).label.replace(/^Frist:? ?/i, '') || 'Saknas'], ['Boende', x.housing === 'ja' ? 'Erbjuds' : 'Okänt']]
+        <dl class="dl">${[['Period', x.period || x.start || 'Saknas'], ['Lön', x.salary || 'Saknas'], ['Frist', dueInfo(x).label.replace(/^Frist:? ?/i, '') || 'Saknas'], ['Boende', x.housing === 'ja' ? 'Erbjuds' : 'Okänt']]
           .map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
         <button class="textbtn" data-act="open" data-id="${esc(id)}">Visa allt om jobbet</button></div>`;
     },
@@ -606,11 +700,11 @@ function filterSheet(kind) {
         .map(([v, l]) => `<button class="pick ${f.area === v ? 'on' : ''}" data-act="area" data-kind="${kind}" data-area="${v}">${esc(l)}</button>`).join('')}</div></div>`;
       const specific = kind === 'jobs'
         ? `<div class="block"><h2>Yrke</h2><div class="grid2">${Object.entries(DATA.categories).map(([v, l]) => `<button class="pick ${f.cats.includes(v) ? 'on' : ''}" data-act="cat" data-val="${v}">${esc(l)}</button>`).join('')}</div></div>
-           <div class="block"><h2>Lägsta betyg</h2><div class="seg">${[[0, 'Alla'], [3, '3+'], [4, '4+'], [5, '5']].map(([v, l]) => `<button data-act="set" data-kind="jobs" data-key="min" data-val="${v}" class="${f.min === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-           <div class="block">${opt('onlyNew', 'Bara nya', 'Tillkommet sedan du senast öppnade appen')}${opt('housing', 'Boende erbjuds', 'Arbetsgivaren ordnar eller hjälper till med bostad')}${opt('start', 'Start passar', 'Januari eller februari 2027, snarest eller efter avtal')}
-             ${opt('noLacks', 'Utan krav jag saknar', 'Döljer fagbrev, säkerhetsklarering och tungt körkort')}${opt('english', 'Engelska räcker')}${opt('hideApplied', 'Dölj jobb jag redan sökt')}</div>`
+           <div class="block"><h2>Lägsta totalpoäng</h2><div class="seg">${[[0, 'Alla'], [3, `${DATA.limits.levels[1]}+`], [4, `${DATA.limits.levels[2]}+`], [5, `${DATA.limits.levels[3]}+`]].map(([v, l]) => `<button data-act="set" data-kind="jobs" data-key="min" data-val="${v}" class="${f.min === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+           <div class="block">${opt('onlyNew', 'Bara nya', 'Tillkommet sedan du senast öppnade appen')}${opt('housing', 'Boende erbjuds', 'Arbetsgivaren ordnar eller hjälper till med bostad')}${opt('summer', `Bara sommaren ${periodText()}`, 'Säsong och vikariat som ligger helt eller till största delen inom din period')}${opt('period', 'Kan passa perioden', `Döljer fasta jobb, vinterjobb och annat utanför ${periodText()}`)}
+             ${opt('noLacks', 'Utan krav jag saknar', 'Döljer fagbrev, säkerhetsklarering, tungt körkort och sjöbehörighet')}${opt('english', 'Engelska räcker')}${opt('hideApplied', 'Dölj jobb jag redan sökt')}</div>`
         : `<div class="block"><h2>Högsta hyra: ${nf(f.maxRent)} kr</h2><input type="range" min="4000" max="16000" step="500" value="${f.maxRent}" data-range="maxRent"></div>
-           <div class="block">${opt('onlyNew', 'Bara nya', 'Tillkommet sedan du senast öppnade appen')}${opt('view', 'Utsikt', 'Annonsen nämner utsikt, havutsikt eller panorama')}${opt('moveIn', 'Ledig januari eller februari 2027')}${opt('noShared', 'Dölj delat boende', 'Rum i kollektiv och bofellesskap')}</div>`;
+           <div class="block">${opt('onlyNew', 'Bara nya', 'Tillkommet sedan du senast öppnade appen')}${opt('view', 'Utsikt', 'Annonsen nämner utsikt, havutsikt eller panorama')}${opt('moveIn', `${DATA.move_in_label} 2027`)}${opt('noShared', 'Dölj delat boende', 'Rum i kollektiv och bofellesskap')}</div>`;
       return `<div class="pad">${areas}${specific}
         <div class="block row"><button class="btn" data-act="reset" data-kind="${kind}">Rensa</button><button class="btn primary" data-act="close">Visa ${count}</button></div></div>`;
     },
@@ -659,7 +753,7 @@ async function drawMap(fit = true) {
   tools.innerHTML = `<div class="chips">
     <button class="chip ${ui.map.homes ? 'on' : ''}" data-act="maptoggle" data-key="homes">${icon('home')} Bostäder</button>
     <button class="chip ${ui.map.jobs ? 'on' : ''}" data-act="maptoggle" data-key="jobs">${icon('work')} Jobb</button>
-    <button class="chip ${ui.map.top ? 'on' : ''}" data-act="maptoggle" data-key="top">Bara betyg 4+</button></div>`;
+    <button class="chip ${ui.map.top ? 'on' : ''}" data-act="maptoggle" data-key="top">Bara de bästa</button></div>`;
   document.body.appendChild(tools);
   const bar = document.createElement('button');
   bar.className = 'mapbar';
@@ -680,8 +774,8 @@ async function drawMap(fit = true) {
     const spread = x.geo_approx ? 0.014 : 0; // jobb utan adress ligger på kommunens mittpunkt: sprid ut dem
     mapItems.push({ x, job: x.id in J, lat: x.lat + Math.sin(i * 2.4) * spread, lon: x.lon + Math.cos(i * 2.4) * spread * 2.6 });
   };
-  if (ui.map.jobs) DATA.jobs.filter((j) => !isHidden(j.id) && (!ui.map.top || j.score >= 4)).forEach(add);
-  if (ui.map.homes) DATA.homes.filter((h) => !isHidden(h.id)).forEach(add);
+  if (ui.map.jobs) DATA.jobs.filter((j) => !isHidden(j.id) && fits(j) && inArea(j, 'alla') && (!ui.map.top || j.level >= 4)).forEach(add);
+  if (ui.map.homes) DATA.homes.filter((h) => !isHidden(h.id) && inArea(h, 'alla')).forEach(add);
   setTimeout(() => {
     lmap.invalidateSize();
     const homes = mapItems.filter((it) => !it.job), focus = (homes.length ? homes : mapItems).map((it) => [it.lat, it.lon]); // börja där bostäderna finns
@@ -708,7 +802,7 @@ function renderPins() {
     .on('click', (e) => { L.DomEvent.stopPropagation(e); onClick(); }).addTo(llayer);
   for (const group of grid.values()) {
     if (group.length === 1 || zoom >= 15) {
-      group.forEach((it) => marker(it.lat, it.lon, it.job ? it.x.score : (it.x.rent ? nf(it.x.rent) + ' kr' : 'Bostad'), it.job ? 'job' : (it.x.view ? 'view' : ''), it.job ? 0 : 400, () => showMapCard(it.x.id)));
+      group.forEach((it) => marker(it.lat, it.lon, it.job ? it.x.total : (it.x.rent ? nf(it.x.rent) + ' kr' : 'Bostad'), it.job ? 'job' : (it.x.view ? 'view' : ''), it.job ? 0 : 400, () => showMapCard(it.x.id)));
       continue;
     }
     const homes = group.filter((it) => !it.job).length, jobs = group.length - homes;
@@ -734,7 +828,7 @@ function mapListSheet() {
         ${h.cover ? `<img src="${esc(h.cover.replace('/dynamic/960w/', '/dynamic/480w/'))}" loading="lazy" alt="">` : '<div class="ph"></div>'}<div><b>${esc(h.place || h.kommune || '')}${h.view ? ' · utsikt' : ''}</b><div class="facts clamp1">${esc(h.headline || h.title)}</div></div>
         <div class="min">${h.rent ? nf(h.rent) + ' kr' : ''}<small>${h.rent ? 'per månad' : ''}</small></div></button>`).join('')}</div></div>` : ''}
       ${jobs.length ? `<div class="block"><h2>${jobs.length} jobb</h2><div class="nearby">${jobs.slice(0, 40).map((j) => `<button data-act="open" data-id="${esc(j.id)}">
-        ${ring(j.score)}<div><b>${esc(j.title)}</b><div class="facts clamp1">${esc(j.employer)} · ${esc(j.kommune)}</div></div><div class="min"></div></button>`).join('')}</div></div>` : ''}
+        ${ring(j)}<div><b>${esc(j.title)}</b><div class="facts clamp1">${esc(j.employer)} · ${esc(j.kommune)}</div></div><div class="min"></div></button>`).join('')}</div></div>` : ''}
     </div>`,
   };
 }
@@ -769,7 +863,10 @@ document.addEventListener('click', (e) => {
   const d = t.dataset, act = d.act;
   if (act !== 'open') e.stopPropagation();
   switch (act) {
+    case 'summer': ui.jobs = { ...DEF.jobs, summer: true }; scrollPos[ui.tab] = window.scrollY; ui.tab = 'jobb'; limit = 24; render(); window.scrollTo(0, 0); break;
+    case 'employer': openSheet(employerSheet(d.id)); break;
     case 'tab': {
+      if (d.tab === 'arbetsgivare') { ui.jobs.seg = 'arbetsgivare'; d.tab = 'jobb'; } else if (d.tab === 'jobb' && ui.tab !== 'jobb') ui.jobs.seg = 'annonser';
       if (d.tab === ui.tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); break; } // tryck på aktiv flik = till toppen
       scrollPos[ui.tab] = window.scrollY; tabLimit[ui.tab] = limit;
       ui.tab = d.tab; limit = tabLimit[d.tab] || 24;
@@ -903,6 +1000,7 @@ async function start() {
   }
   J = Object.fromEntries(DATA.jobs.map((j) => [j.id, j]));
   H = Object.fromEntries(DATA.homes.map((h) => [h.id, h]));
+  E = Object.fromEntries((DATA.employers || []).map((e) => [e.id, e]));
   nearJob = {}; nearHome = {};
   for (const [job, home, min] of DATA.links || DATA.pairs.map((p) => [p.job, p.home, p.minutes])) {
     (nearJob[job] = nearJob[job] || []).push({ id: home, min });
