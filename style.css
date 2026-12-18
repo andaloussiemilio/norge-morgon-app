@@ -304,7 +304,7 @@ td em { font-style: normal; color: var(--accent); font-weight: 650; font-size: .
 .dl.wide div { display: grid; grid-template-columns: 38% 1fr; gap: 14px; align-items: baseline; padding: 11px 0; }
 .dl.wide dd { margin: 0; overflow-wrap: anywhere; }
 .dl dd.none { color: var(--muted); font-weight: 400; }
-.tag.wrap { white-space: normal; line-height: 1.25; }
+.tag.long { white-space: normal; line-height: 1.25; }
 .est { background: var(--warn-bg); border-radius: var(--r); padding: 16px; }
 .est h2 { color: var(--warn); margin-bottom: 8px; }
 .est a { color: inherit; text-decoration: underline; }

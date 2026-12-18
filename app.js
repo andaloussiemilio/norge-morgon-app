@@ -584,7 +584,7 @@ function jobSheet(id) {
             ${(j.lacks || []).length ? `<div class="callout warn" style="margin-top:12px">${icon('eyeoff')}<div><b>Krav du kanske saknar</b><div>${esc(j.lacks.join(', '))}</div></div></div>` : ''}</div>
           <div class="block"><h2>Bekräftat i annonsen</h2>
             <dl class="dl wide">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd class="${v === dash || v === unread ? 'none' : ''}">${esc(v)}</dd></div>`).join('')}</dl>
-            ${(j.requirements || []).length ? `<h3 style="margin:16px 0 8px">Kvalifikationskrav</h3><div class="tags">${j.requirements.map((r) => `<span class="tag wrap">${esc(r)}</span>`).join('')}</div>` : ''}</div>
+            ${(j.requirements || []).length ? `<h3 style="margin:16px 0 8px">Kvalifikationskrav</h3><div class="tags">${j.requirements.map((r) => `<span class="tag long">${esc(r)}</span>`).join('')}</div>` : ''}</div>
           <div class="block est"><h2>Uppskattningar</h2><ul>${est.map((x) => `<li>${x}</li>`).join('')}</ul></div>
           <div class="block"><h2>Därför ${j.total} av 100</h2><div class="bars">${bars.map(([k, l]) => `<div><span>${l}</span><i><b style="width:${((parts[k] || 0) / 5) * 100}%"></b></i><em>${String(parts[k] ?? '–').replace('.', ',')}</em></div>`).join('')}</div>
             <p class="muted small" style="margin-top:10px">Delarna är bedömda 1–5. Område, yrke och hur väl perioden passar ger plus eller minus. En låg lön tar aldrig bort ett jobb.</p></div>
