@@ -142,13 +142,13 @@ const shortPeriod = () => [DATA.period.from, DATA.period.to].map((iso) => { cons
 const dayMonth = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('sv-SE', { day: 'numeric', month: 'long' }); };
 const periodText = () => `${dayMonth(DATA.period.from)}–${dayMonth(DATA.period.to)}`;
 const perHour = (n) => `${Number(n).toLocaleString('sv-SE', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })} kr/tim`;
-const sourceName = (j) => (j.source === 'nav' ? 'NAV / arbeidsplassen.no' : j.source === 'webb' ? (j.origin || 'arbetsgivarens sida') : 'FINN');
+const sourceName = (j) => (j.source === 'nav' ? 'NAV / arbeidsplassen.no' : j.source === 'finn_jobs' ? 'FINN' : (j.origin ? `${j.origin}, egen sida` : 'arbetsgivarens sida'));
 // När annonsen senast sågs aktiv, och hur.
 function checkedInfo(j) {
   if (!j.checked) return { text: 'Inte kontrollerad än', ok: false };
   const days = Math.round((today0() - new Date(`${j.checked}T00:00:00`)) / 864e5);
   const when = days <= 0 ? 'i dag' : days === 1 ? 'i går' : `${shortDate(new Date(`${j.checked}T00:00:00`))}`;
-  const how = { nav: 'Aktiv hos NAV', webb: 'Annonssidan öppnad och aktiv', finn_jobs: 'Synlig på FINN' }[j.source] || 'Aktiv';
+  const how = { nav: 'Aktiv hos NAV', webb: 'Annonssidan öppnad och aktiv', karriar: 'Ligger ute på företagets sida', finn_jobs: 'Synlig på FINN' }[j.source] || 'Aktiv';
   return { text: `${how} ${when}`, ok: days <= 8 };
 }
 const hay = (...parts) => parts.join(' ').toLowerCase();
@@ -606,7 +606,7 @@ function jobSheet(id) {
               : '<p class="muted">Inga bostäder inom körtiden just nu.</p>'}</div>
           <div class="block row">${j.lat != null ? `<a class="btn" href="${mapsUrl(j)}" target="_blank" rel="noopener">${icon('pin')} Karta</a>` : ''}
             <button class="btn ${isHidden(id) ? 'on' : ''}" data-act="hide" data-id="${esc(id)}">${icon('eyeoff')} ${isHidden(id) ? 'Visa igen' : 'Inte för mig'}</button></div>
-          <p class="muted small" style="margin-top:14px">Källa: ${esc(sourceName(j))}${j.geo_approx ? ' · platsen på kartan är kommunens mittpunkt' : ''}</p>
+          <p class="muted small" style="margin-top:14px">Källa: ${esc(sourceName(j))}${j.also ? ` · finns också på <a href="${esc(j.also.url)}" target="_blank" rel="noopener">${esc(j.also.name)}</a>` : ''}${j.geo_approx ? ' · platsen på kartan är kommunens mittpunkt' : ''}</p>
         </div>`;
     },
     mount: (sheet) => miniMap(sheet, j, (nearJob[id] || []).filter((n) => H[n.id] && !isHidden(n.id)).map((n) => H[n.id])),
