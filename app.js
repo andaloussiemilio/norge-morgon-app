@@ -33,6 +33,7 @@ const PATHS = {
   pin: '<path d="M12 21s-6.500-5.600-6.500-11a6.500 6.500 0 0 1 13 0c0 5.400-6.500 11-6.500 11z"/><circle cx="12" cy="10" r="2.300"/>',
   check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
   undo: '<path d="M9 7 4.5 11.5 9 16"/><path d="M4.5 11.5H14a5.5 5.5 0 0 1 0 11h-2" transform="translate(0 -3.5)"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.500-4.500L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.500 4.500L20 16"/><path d="M20 20v-4h-4"/>',
 };
 const icon = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[name] || ''}</svg>`;
@@ -126,7 +127,8 @@ function dueInfo(j) {
   if (!d || isNaN(d)) return { days: null, label: s ? `Frist: ${s}` : '', soon: false };
   const days = Math.round((d - today0()) / 864e5);
   const label = days < 0 ? 'Fristen har gått ut' : days === 0 ? 'Frist i dag' : days === 1 ? 'Frist i morgon' : days <= 14 ? `Frist om ${days} dagar` : `Frist ${shortDate(d)}`;
-  return { days, label, date: d, soon: days >= 0 && days <= 7 };
+  // Snart = inom två veckor (samma gräns som "Frist inom två veckor" på Idag), bråttom = inom tre dagar.
+  return { days, label, date: d, soon: days >= 0 && days <= 14, urgent: days >= 0 && days <= 3 };
 }
 function availInfo(h) {
   const m = (h.available || '').match(/(\d{4})-(\d{2})-(\d{2})/);
@@ -228,12 +230,12 @@ function jobTags(j, full) {
   const due = dueInfo(j), st = mk(j.id).st;
   return [
     st ? `<span class="tag status">${STATUS[st]}</span>` : '',
+    !st && due.soon ? `<span class="tag due${due.urgent ? ' urgent' : ''}">${icon('clock')}${esc(due.label)}</span>` : '',
     !st && (DATA.letters || {})[j.id] ? '<span class="tag view">Brev klart</span>' : '',
     isNew(j) ? '<span class="tag new">Ny</span>' : '',
     j.period_fits === 'ja' ? '<span class="tag good">Perioden passar</span>' : j.period_fits === 'kanske' ? '<span class="tag">Perioden kan passa</span>' : '<span class="tag warn">Fel period</span>',
     j.housing === 'ja' ? '<span class="tag good">Boende erbjuds</span>' : '',
     full && j.repost ? '<span class="tag">Visad tidigare</span>' : '',
-    due.soon ? `<span class="tag warn">${esc(due.label)}</span>` : '',
     (j.lacks || []).length ? `<span class="tag warn">Krav du kanske saknar</span>` : '',
     full && j.english_ok === 'ja' ? '<span class="tag">Engelska räcker</span>' : '',
     ...(full ? (j.cats || []).map((c) => `<span class="tag">${esc(DATA.categories[c] || c)}</span>`) : []),
@@ -802,7 +804,8 @@ function renderPins() {
     .on('click', (e) => { L.DomEvent.stopPropagation(e); onClick(); }).addTo(llayer);
   for (const group of grid.values()) {
     if (group.length === 1 || zoom >= 15) {
-      group.forEach((it) => marker(it.lat, it.lon, it.job ? it.x.total : (it.x.rent ? nf(it.x.rent) + ' kr' : 'Bostad'), it.job ? 'job' : (it.x.view ? 'view' : ''), it.job ? 0 : 400, () => showMapCard(it.x.id)));
+      group.forEach((it) => marker(it.lat, it.lon, it.job ? it.x.total : (it.x.rent ? nf(it.x.rent) + ' kr' : 'Bostad'),
+        it.job ? `job${dueInfo(it.x).soon && !mk(it.x.id).st ? ' due' : ''}` : (it.x.view ? 'view' : ''), it.job ? 0 : 400, () => showMapCard(it.x.id)));
       continue;
     }
     const homes = group.filter((it) => !it.job).length, jobs = group.length - homes;

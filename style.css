@@ -4,6 +4,7 @@
   --bg: #ffffff; --soft: #f6f5f2; --soft-2: #eceae5; --ink: #1c1c1a; --body: #3d3d3a; --muted: #6d6d67; --line: #e6e4de;
   --accent: #df4f2a; --accent-press: #c43f1d; --on-accent: #ffffff;
   --good: #12704f; --good-bg: #dcf1e7; --warn: #8f5200; --warn-bg: #fbecd2; --view: #135f80; --view-bg: #dcedf4;
+  --due: #b3261e; --due-bg: #fde3df;
   --float: 0 2px 10px rgba(0, 0, 0, .1), 0 0 0 1px rgba(0, 0, 0, .04);
   --r: 16px; --nav-h: 60px;
   color-scheme: light;
@@ -11,14 +12,14 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0f100f; --soft: #1a1b1a; --soft-2: #262725; --ink: #f3f2ee; --body: #d8d7d2; --muted: #9a9993; --line: #2c2d2b;
-    --accent: #f26a45; --accent-press: #df4f2a; --good: #63d1a5; --good-bg: #143429; --warn: #ecb563; --warn-bg: #3b2d12; --view: #7cc6e2; --view-bg: #13303b;
+    --accent: #f26a45; --accent-press: #df4f2a; --good: #63d1a5; --good-bg: #143429; --warn: #ecb563; --warn-bg: #3b2d12; --view: #7cc6e2; --view-bg: #13303b; --due: #ff8f80; --due-bg: #45201b;
     --float: 0 2px 12px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 255, 255, .06);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #0f100f; --soft: #1a1b1a; --soft-2: #262725; --ink: #f3f2ee; --body: #d8d7d2; --muted: #9a9993; --line: #2c2d2b;
-  --accent: #f26a45; --accent-press: #df4f2a; --good: #63d1a5; --good-bg: #143429; --warn: #ecb563; --warn-bg: #3b2d12; --view: #7cc6e2; --view-bg: #13303b;
+  --accent: #f26a45; --accent-press: #df4f2a; --good: #63d1a5; --good-bg: #143429; --warn: #ecb563; --warn-bg: #3b2d12; --view: #7cc6e2; --view-bg: #13303b; --due: #ff8f80; --due-bg: #45201b;
   --float: 0 2px 12px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 255, 255, .06);
   color-scheme: dark;
 }
@@ -119,6 +120,9 @@ svg.i { width: 20px; height: 20px; flex: 0 0 auto; fill: none; stroke: currentCo
 .tag.good { background: var(--good-bg); color: var(--good); }
 .tag.warn { background: var(--warn-bg); color: var(--warn); }
 .tag.status { background: var(--ink); color: var(--bg); }
+.tag.due { background: var(--due-bg); color: var(--due); display: inline-flex; align-items: center; gap: 4px; font-weight: 650; }
+.tag.due.urgent { background: var(--due); color: var(--bg); }
+.tag svg.i { width: 12px; height: 12px; stroke-width: 2.3; }
 
 .masonry { columns: 2; column-gap: 12px; padding: 0 12px; }
 .masonry .card { break-inside: avoid; margin-bottom: 20px; }
@@ -249,6 +253,7 @@ td em { font-style: normal; color: var(--accent); font-weight: 650; font-size: .
 .pin { background: #fff; color: #1c1c1a; font-weight: 700; font-size: .78rem; padding: 5px 9px; border-radius: 14px; box-shadow: 0 2px 6px rgba(0, 0, 0, .3); white-space: nowrap; display: inline-block; transform: translate(-50%, -50%); }
 .pin.job { background: #1c1c1a; color: #fff; border-radius: 50%; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
 .pin.view { background: var(--accent); color: #fff; }
+.pin.job.due { box-shadow: 0 0 0 3px var(--due), 0 2px 6px rgba(0, 0, 0, .3); }
 .pin.cluster { background: #1c1c1a; color: #fff; padding: 8px 13px; border-radius: 20px; font-size: .8rem; border: 2px solid #fff; }
 .pin.cluster.jobs { background: #55554f; }
 .mapbar { position: fixed; z-index: 21; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + 14px + env(safe-area-inset-bottom)); border: 0; cursor: pointer;
